@@ -1,0 +1,52 @@
+name: devsecops-pipeline
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  sast:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Bandit (Python SAST)
+        run: |
+          pip install bandit
+          bandit -r app -ll
+
+  dependency-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: pip-audit (dependency vulnerability scan)
+        run: |
+          pip install pip-audit
+          pip-audit -r app/requirements.txt
+
+  container-scan:
+    needs: [sast, dependency-scan]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          load: true
+          tags: devsecops-demo:${{ github.sha }}
+      - name: Trivy container scan
+        uses: Sivasakthi-7/github-actions-library/actions/trivy-scan@main
+        with:
+          image-ref: devsecops-demo:${{ github.sha }}
